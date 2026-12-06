@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { Metadata } from "next";
 import { LegacyItemLinkNotice } from "@/components/LegacyItemLinkNotice";
+import { RandomDiscoveries } from "@/components/RandomDiscoveries";
 
 export const metadata: Metadata = {
   title: "Item Not Found | gpura gallery",
@@ -57,6 +58,8 @@ export default function NotFound() {
           Explore Gallery
         </Link>
       </div>
+
+      <RandomDiscoveries />
     </div>
   );
 }
