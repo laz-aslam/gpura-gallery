@@ -1,5 +1,6 @@
 import Link from "next/link";
 import type { Metadata } from "next";
+import { LegacyItemLinkNotice } from "@/components/LegacyItemLinkNotice";
 
 export const metadata: Metadata = {
   title: "Item Not Found | gpura gallery",
@@ -42,6 +43,8 @@ export default function NotFound() {
         <p className="mb-8" style={{ color: "#888" }}>
           The item you&apos;re looking for doesn&apos;t exist or may have been moved.
         </p>
+
+        <LegacyItemLinkNotice />
 
         <Link
           href="/"
