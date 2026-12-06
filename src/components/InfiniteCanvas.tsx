@@ -1,10 +1,22 @@
 "use client";
 
 import { useEffect, useRef, useCallback, useMemo } from "react";
-import { useCanvasStore } from "@/store/canvas-store";
+import { useShallow } from "zustand/react/shallow";
+import { collectTileItems, layoutSearchResults, useCanvasStore } from "@/store/canvas-store";
 import { useDeviceType } from "@/hooks/useDeviceType";
 import { CanvasItemCard } from "./CanvasItemCard";
 import { getVisibleTiles, cullItems, TILE_DIMENSIONS, repackItemsToGrid, hasActiveFilters } from "@/lib/canvas-utils";
+
+/** Fraction of momentum velocity kept per 60 Hz frame; applied per millisecond so all refresh rates glide alike. */
+const FRICTION_PER_FRAME = 0.92;
+const FRAME_MS = 1000 / 60;
+/** Velocities in px/ms. A release faster than START starts momentum, which stops below STOP. */
+const MOMENTUM_START_VELOCITY = 1.5 / FRAME_MS;
+const MOMENTUM_STOP_VELOCITY = 0.3 / FRAME_MS;
+/** A pointer held still this long before release does not fling. */
+const MAX_RELEASE_PAUSE_MS = 80;
+const WHEEL_PAN_SPEED = 1.2;
+const WHEEL_LINE_HEIGHT = 16;
 
 export function InfiniteCanvas() {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -22,20 +34,28 @@ export function InfiniteCanvas() {
     viewportWidth,
     viewportHeight,
     isDragging,
+    query,
     filters,
     tiles,
-    setCamera,
-    pan,
-    setViewport,
-    setDragging,
-    loadTile,
-    getAllVisibleItems,
-    setSelectedItem,
     isSearchMode,
     search,
-    getSearchResultsAsCanvasItems,
-    loadMoreSearchResults,
-  } = useCanvasStore();
+  } = useCanvasStore(
+    useShallow((s) => ({
+      cameraX: s.cameraX,
+      cameraY: s.cameraY,
+      viewportWidth: s.viewportWidth,
+      viewportHeight: s.viewportHeight,
+      isDragging: s.isDragging,
+      query: s.query,
+      filters: s.filters,
+      tiles: s.tiles,
+      isSearchMode: s.isSearchMode,
+      search: s.search,
+    }))
+  );
+  // Actions never change, so reading them once keeps them out of every render's comparison.
+  const { pan, setViewport, setDragging, loadTile, setSelectedItem, loadMoreSearchResults } =
+    useCanvasStore.getState();
 
   // Handle viewport resize
   useEffect(() => {
@@ -55,7 +75,6 @@ export function InfiniteCanvas() {
     return () => observer.disconnect();
   }, [setViewport]);
 
-  // Debounced tile loading
   const loadVisibleTiles = useCallback(() => {
     if (viewportWidth === 0 || viewportHeight === 0) return;
 
@@ -101,15 +120,8 @@ export function InfiniteCanvas() {
     });
   }, [cameraX, cameraY, viewportWidth, viewportHeight, loadTile, filters, isSearchMode]);
 
-  // Initial load when viewport becomes ready (skip in search mode)
-  useEffect(() => {
-    if (viewportWidth > 0 && viewportHeight > 0 && !isSearchMode) {
-      loadVisibleTiles();
-    }
-  }, [viewportWidth > 0, viewportHeight > 0, loadVisibleTiles, isSearchMode]);
-
-  // Load tiles with debounce during movement, or immediately when filters change
-  // Skip tile loading in search mode
+  // Load tiles once the viewport is measured and as the camera, query, or filters change:
+  // debounced while dragging, immediately otherwise. Search mode shows results, not tiles.
   useEffect(() => {
     if (isSearchMode) return;
 
@@ -120,7 +132,6 @@ export function InfiniteCanvas() {
     if (isDragging) {
       tileLoadTimeoutRef.current = setTimeout(loadVisibleTiles, 150);
     } else {
-      // Load immediately when not dragging (including filter changes)
       loadVisibleTiles();
     }
 
@@ -129,110 +140,96 @@ export function InfiniteCanvas() {
         clearTimeout(tileLoadTimeoutRef.current);
       }
     };
-  }, [cameraX, cameraY, isDragging, loadVisibleTiles, filters, isSearchMode]);
+  }, [isDragging, loadVisibleTiles, isSearchMode]);
 
-  // Load more search results when scrolling down
+  // Lay items out only when their data changes; panning only re-culls them below.
+  const searchItems = useMemo(
+    () => (isSearchMode ? layoutSearchResults(search.results, viewportWidth) : []),
+    [isSearchMode, search.results, viewportWidth]
+  );
+
+  const tileItems = useMemo(() => {
+    if (isSearchMode) return [];
+    const allItems = collectTileItems(tiles, query, filters);
+    // When filters are active, repack items into a dense grid
+    return hasActiveFilters(filters) ? repackItemsToGrid(allItems) : allItems;
+  }, [isSearchMode, tiles, query, filters]);
+
+  // Load more search results when scrolling near the bottom of the current results
   useEffect(() => {
-    if (!isSearchMode || !search.hasMore || search.loading) return;
-
-    // Check if user has scrolled near the bottom of current results
-    const searchItems = getSearchResultsAsCanvasItems();
-    if (searchItems.length === 0) return;
+    if (!isSearchMode || !search.hasMore || search.loading || searchItems.length === 0) return;
 
     const lastItem = searchItems[searchItems.length - 1];
     const bottomOfContent = lastItem.y + lastItem.height;
     const viewBottom = -cameraY + viewportHeight;
 
-    // Load more when within 500px of the bottom
     if (viewBottom > bottomOfContent - 500) {
       loadMoreSearchResults();
     }
-  }, [cameraY, viewportHeight, isSearchMode, search.hasMore, search.loading, getSearchResultsAsCanvasItems, loadMoreSearchResults]);
+  }, [cameraY, viewportHeight, isSearchMode, search.hasMore, search.loading, searchItems, loadMoreSearchResults]);
 
-  // Collect and process items - use search results when in search mode
-  const visibleItems = useMemo(() => {
-    // In search mode, use search results in a dense grid
-    if (isSearchMode) {
-      const searchItems = getSearchResultsAsCanvasItems();
-      return cullItems(
-        searchItems,
-        cameraX,
-        cameraY,
-        viewportWidth,
-        viewportHeight
-      );
-    }
+  const visibleItems = useMemo(
+    () => cullItems(isSearchMode ? searchItems : tileItems, cameraX, cameraY, viewportWidth, viewportHeight),
+    [isSearchMode, searchItems, tileItems, cameraX, cameraY, viewportWidth, viewportHeight]
+  );
 
-    // Collect all items from loaded tiles
-    const allItems = getAllVisibleItems();
-    
-    // When filters are active, repack items into a dense grid
-    const shouldRepack = hasActiveFilters(filters);
-    const processedItems = shouldRepack ? repackItemsToGrid(allItems) : allItems;
-    
-    // Cull to only visible items
-    return cullItems(
-      processedItems,
-      cameraX,
-      cameraY,
-      viewportWidth,
-      viewportHeight
-    );
-  }, [getAllVisibleItems, getSearchResultsAsCanvasItems, isSearchMode, cameraX, cameraY, viewportWidth, viewportHeight, tiles, filters, search.results]);
-
-  // Momentum animation
-  const animateMomentum = useCallback(() => {
-    const friction = 0.92;
-    const minVelocity = 0.3;
-
-    velocityRef.current.x *= friction;
-    velocityRef.current.y *= friction;
-
-    if (
-      Math.abs(velocityRef.current.x) > minVelocity ||
-      Math.abs(velocityRef.current.y) > minVelocity
-    ) {
-      pan(velocityRef.current.x, velocityRef.current.y);
-      momentumRef.current = requestAnimationFrame(animateMomentum);
-    } else {
-      momentumRef.current = null;
-    }
-  }, [pan]);
-
-  useEffect(() => {
+  const stopMomentum = useCallback(() => {
     if (momentumRef.current) {
       cancelAnimationFrame(momentumRef.current);
       momentumRef.current = null;
     }
+  }, []);
 
+  // Glide with the release velocity, decaying by elapsed time rather than per frame.
+  const startMomentum = useCallback(() => {
+    let last = performance.now();
+
+    const step = (now: number) => {
+      const dt = Math.min(now - last, 64); // A backgrounded tab should not jump on return.
+      last = now;
+
+      const decay = Math.pow(FRICTION_PER_FRAME, dt / FRAME_MS);
+      const velocity = velocityRef.current;
+      velocity.x *= decay;
+      velocity.y *= decay;
+
+      if (Math.hypot(velocity.x, velocity.y) < MOMENTUM_STOP_VELOCITY) {
+        momentumRef.current = null;
+        return;
+      }
+
+      pan(velocity.x * dt, velocity.y * dt);
+      momentumRef.current = requestAnimationFrame(step);
+    };
+
+    momentumRef.current = requestAnimationFrame(step);
+  }, [pan]);
+
+  useEffect(() => {
+    stopMomentum();
     velocityRef.current = { x: 0, y: 0 };
     lastPointerRef.current = null;
     hasDraggedRef.current = false;
     setDragging(false);
-  }, [filters, isSearchMode, setDragging]);
+  }, [filters, isSearchMode, setDragging, stopMomentum]);
 
-  // Handle pointer down
   const handlePointerDown = useCallback(
     (e: React.PointerEvent) => {
       if (e.button !== 0) return;
 
-      if (momentumRef.current) {
-        cancelAnimationFrame(momentumRef.current);
-        momentumRef.current = null;
-      }
-
+      stopMomentum();
       setDragging(true);
-      hasDraggedRef.current = false; // Reset drag tracking
+      hasDraggedRef.current = false;
       lastPointerRef.current = { x: e.clientX, y: e.clientY };
       lastTimeRef.current = performance.now();
       velocityRef.current = { x: 0, y: 0 };
 
+      // Capture on the pressed element, so a click still reaches the card under it.
       (e.target as HTMLElement).setPointerCapture(e.pointerId);
     },
-    [setDragging]
+    [setDragging, stopMomentum]
   );
 
-  // Handle pointer move
   const handlePointerMove = useCallback(
     (e: React.PointerEvent) => {
       if (!isDragging || !lastPointerRef.current) return;
@@ -248,10 +245,11 @@ export function InfiniteCanvas() {
         hasDraggedRef.current = true;
       }
 
+      // Velocity in px/ms, smoothed so a single jittery event does not dominate.
       if (dt > 0) {
         velocityRef.current = {
-          x: deltaX * 0.6 + velocityRef.current.x * 0.4,
-          y: deltaY * 0.6 + velocityRef.current.y * 0.4,
+          x: (deltaX / dt) * 0.6 + velocityRef.current.x * 0.4,
+          y: (deltaY / dt) * 0.6 + velocityRef.current.y * 0.4,
         };
       }
 
@@ -263,42 +261,52 @@ export function InfiniteCanvas() {
     [isDragging, pan]
   );
 
-  // Handle pointer up
   const handlePointerUp = useCallback(
     (e: React.PointerEvent) => {
+      if (!lastPointerRef.current) return;
+
       setDragging(false);
       lastPointerRef.current = null;
 
-      (e.target as HTMLElement).releasePointerCapture(e.pointerId);
+      const target = e.target as HTMLElement;
+      if (target.hasPointerCapture(e.pointerId)) {
+        target.releasePointerCapture(e.pointerId);
+      }
 
-      if (
-        Math.abs(velocityRef.current.x) > 1.5 ||
-        Math.abs(velocityRef.current.y) > 1.5
-      ) {
-        momentumRef.current = requestAnimationFrame(animateMomentum);
+      const pausedBeforeRelease = performance.now() - lastTimeRef.current > MAX_RELEASE_PAUSE_MS;
+      const { x, y } = velocityRef.current;
+      if (e.type === "pointerup" && !pausedBeforeRelease && Math.hypot(x, y) > MOMENTUM_START_VELOCITY) {
+        startMomentum();
       }
     },
-    [setDragging, animateMomentum]
+    [setDragging, startMomentum]
   );
 
-  // Handle wheel - pan only (no zoom)
-  const handleWheel = useCallback(
-    (e: React.WheelEvent) => {
+  // React registers wheel listeners as passive, where preventDefault is ignored, so the
+  // listener that stops the page from scrolling or zooming is attached natively.
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+
+    const handleWheel = (e: WheelEvent) => {
       e.preventDefault();
+      stopMomentum();
 
-      if (momentumRef.current) {
-        cancelAnimationFrame(momentumRef.current);
-        momentumRef.current = null;
+      // Firefox can report wheel deltas in lines rather than pixels.
+      const unit = e.deltaMode === WheelEvent.DOM_DELTA_LINE ? WHEEL_LINE_HEIGHT : 1;
+      const deltaX = e.deltaX * unit * WHEEL_PAN_SPEED;
+      const deltaY = e.deltaY * unit * WHEEL_PAN_SPEED;
+      // Shift turns a vertical wheel into horizontal panning.
+      if (e.shiftKey) {
+        pan(-deltaY, 0);
+      } else {
+        pan(-deltaX, -deltaY);
       }
+    };
 
-      // Pan with scroll
-      const panSpeed = 1.2;
-      const panX = e.shiftKey ? -e.deltaY * panSpeed : -e.deltaX * panSpeed;
-      const panY = e.shiftKey ? 0 : -e.deltaY * panSpeed;
-      pan(panX, panY);
-    },
-    [pan]
-  );
+    container.addEventListener("wheel", handleWheel, { passive: false });
+    return () => container.removeEventListener("wheel", handleWheel);
+  }, [pan, stopMomentum]);
 
   // Handle card click - only open if no actual dragging occurred
   const handleCardClick = useCallback(
@@ -313,15 +321,12 @@ export function InfiniteCanvas() {
   // Cleanup on unmount
   useEffect(() => {
     return () => {
-      if (momentumRef.current) {
-        cancelAnimationFrame(momentumRef.current);
-      }
+      stopMomentum();
       if (tileLoadTimeoutRef.current) {
         clearTimeout(tileLoadTimeoutRef.current);
       }
     };
-  }, []);
-
+  }, [stopMomentum]);
 
   return (
     <div
@@ -329,12 +334,13 @@ export function InfiniteCanvas() {
       className={`absolute inset-0 overflow-hidden ${
         isDragging ? "canvas-grabbing" : "canvas-grab"
       }`}
-      style={{ background: "#0a0a0a" }}
+      // touch-action none: the canvas pans itself, so the browser must not claim touch drags.
+      style={{ background: "#0a0a0a", touchAction: "none" }}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
+      onPointerCancel={handlePointerUp}
       onPointerLeave={handlePointerUp}
-      onWheel={handleWheel}
       role="application"
       aria-label={isTouch ? "Infinite canvas - swipe to explore" : "Infinite canvas - drag to pan"}
     >

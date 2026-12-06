@@ -1,17 +1,24 @@
 /**
- * Simple in-memory cache with TTL support
- * Works great for single-instance deployments (Vercel, single container, etc.)
+ * Simple in-memory cache with TTL support and a size bound.
+ * Works for single-instance deployments (Vercel function instance, single container, etc.).
+ * Each namespace keeps at most `maxEntries` entries and evicts the least recently used one.
  */
 
 type CacheEntry<T> = { data: T; timestamp: number };
 
 const caches = new Map<string, Map<string, CacheEntry<unknown>>>();
 
-export function getCache<T>(namespace: string) {
+export function getCache<T>(namespace: string, maxEntries = 500) {
   if (!caches.has(namespace)) {
     caches.set(namespace, new Map());
   }
   const cache = caches.get(namespace)! as Map<string, CacheEntry<T>>;
+
+  /** Map iteration follows insertion order, so re-inserting marks an entry most recently used. */
+  const touch = (key: string, entry: CacheEntry<T>) => {
+    cache.delete(key);
+    cache.set(key, entry);
+  };
 
   return {
     /**
@@ -24,6 +31,7 @@ export function getCache<T>(namespace: string) {
         cache.delete(key);
         return null;
       }
+      touch(key, entry);
       return entry.data;
     },
 
@@ -43,27 +51,17 @@ export function getCache<T>(namespace: string) {
         cache.delete(key);
         return null;
       }
+      touch(key, entry);
       return { data: entry.data, isStale: age > freshTtl };
     },
 
     /**
-     * Store data in cache
+     * Store data in cache, evicting the least recently used entries beyond maxEntries
      */
     set(key: string, data: T): void {
-      cache.set(key, { data, timestamp: Date.now() });
-    },
-
-    /**
-     * Clean up expired entries when cache grows too large
-     */
-    cleanup(ttl: number, maxSize = 500): void {
-      if (cache.size > maxSize) {
-        const now = Date.now();
-        for (const [k, v] of cache.entries()) {
-          if (now - v.timestamp > ttl) {
-            cache.delete(k);
-          }
-        }
+      touch(key, { data, timestamp: Date.now() });
+      while (cache.size > maxEntries) {
+        cache.delete(cache.keys().next().value!);
       }
     },
 
@@ -99,4 +97,3 @@ export const CACHE_HEADERS = {
   /** 7 days for static assets like PDFs (they never change) */
   STATIC: "public, max-age=604800",
 } as const;
-

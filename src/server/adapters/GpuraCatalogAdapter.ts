@@ -21,6 +21,8 @@ const API_BASE = `${(process.env.GPURA_BASE_URL || "https://gpura.org").replace(
 const MAX_PER_PAGE = 100;
 const TILE_PAGE_SIZE = 50;
 const INDEX_CONCURRENCY = 4;
+/** Per attempt, so one hung connection is retried instead of holding the request open. */
+const FETCH_TIMEOUT_MS = 10_000;
 
 /**
  * Catalog type and format names that map to the app's canonical types.
@@ -83,8 +85,8 @@ type Taxonomy = {
  */
 type CatalogQuery = { params: URLSearchParams; exact: boolean } | null;
 
-const taxonomyCache = getCache<Taxonomy>("gpura-taxonomy");
-const indexCache = getCache<ArchiveItem[]>("gpura-index");
+const taxonomyCache = getCache<Taxonomy>("gpura-taxonomy", 1);
+const indexCache = getCache<ArchiveItem[]>("gpura-index", 1);
 const tilePagesCache = getCache<number>("gpura-tile-pages");
 let taxonomyPromise: Promise<Taxonomy> | null = null;
 let indexPromise: Promise<ArchiveItem[]> | null = null;
@@ -102,6 +104,7 @@ async function fetchJson<T>(path: string, params?: URLSearchParams, attempts = 5
       const response = await fetch(url, {
         headers: { Accept: "application/json" },
         next: { revalidate: 300 },
+        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
       });
       if (response.status === 404) {
         throw new NotFoundError(`Not found: ${url}`);
@@ -183,7 +186,6 @@ function toItemDetail(item: CatalogItemDetail): ItemDetail {
     fullImageUrl: item.cover || null,
     media: media.length > 0 ? media : undefined,
     documentSource,
-    raw: item,
   };
 }
 

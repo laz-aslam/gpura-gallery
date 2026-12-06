@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { CACHE_HEADERS } from "@/lib/cache";
+import { fetchArchiveUrl, ProxyError } from "@/server/archive-proxy";
 
 /**
  * Proxy endpoint to fetch IIIF manifests (avoids CORS issues)
@@ -8,46 +9,17 @@ export async function GET(request: NextRequest) {
   const url = request.nextUrl.searchParams.get("url");
 
   if (!url) {
-    return NextResponse.json(
-      { error: "Missing manifest URL" },
-      { status: 400 }
-    );
-  }
-
-  // Validate URL is from allowed domains
-  const allowedDomains = [
-    "artifacts.keraladigitalarchive.org",
-    "keralaarchives.sfo3.digitaloceanspaces.com",
-    "iiif.gpura.org",
-    "gpura.org",
-  ];
-
-  try {
-    const parsedUrl = new URL(url);
-    if (!allowedDomains.some((domain) => parsedUrl.hostname.endsWith(domain))) {
-      return NextResponse.json(
-        { error: "URL not allowed" },
-        { status: 403 }
-      );
-    }
-  } catch {
-    return NextResponse.json(
-      { error: "Invalid URL" },
-      { status: 400 }
-    );
+    return NextResponse.json({ error: "Missing manifest URL" }, { status: 400 });
   }
 
   try {
-    const response = await fetch(url, {
-      headers: {
-        Accept: "application/json",
-      },
-      next: {
-        revalidate: 172800, // Cache for 48 hours
-      },
+    const response = await fetchArchiveUrl(url, {
+      headers: { Accept: "application/json" },
+      next: { revalidate: 172800 }, // Cache for 48 hours
     });
 
     if (!response.ok) {
+      await response.body?.cancel();
       return NextResponse.json(
         { error: `Failed to fetch manifest: ${response.status}` },
         { status: response.status }
@@ -62,10 +34,10 @@ export async function GET(request: NextRequest) {
       },
     });
   } catch (error) {
+    if (error instanceof ProxyError) {
+      return NextResponse.json({ error: error.message }, { status: error.status });
+    }
     console.error("Manifest proxy error:", error);
-    return NextResponse.json(
-      { error: "Failed to fetch manifest" },
-      { status: 500 }
-    );
+    return NextResponse.json({ error: "Failed to fetch manifest" }, { status: 500 });
   }
 }

@@ -89,8 +89,8 @@ body {
   cursor: pointer;
   will-change: transform;
   backface-visibility: hidden;
-  /* Better touch handling */
-  touch-action: manipulation;
+  /* The canvas handles every touch drag itself; browser panning would cancel the pointer. */
+  touch-action: none;
   -webkit-tap-highlight-color: transparent;
 }
 

@@ -1,7 +1,9 @@
 "use client";
 
 import { useState, useRef, useEffect, useCallback } from "react";
+import { useShallow } from "zustand/react/shallow";
 import { useCanvasStore } from "@/store/canvas-store";
+import { useViewerStore } from "@/store/viewer-store";
 import { LANGUAGE_LABELS, TYPE_LABELS, TIME_RANGES } from "@/lib/types";
 import type { SearchFilters } from "@/lib/types";
 import { hasActiveFilters as hasSelectedFilters } from "@/lib/canvas-utils";
@@ -16,29 +18,29 @@ type FilterCategory = "language" | "type" | "period" | null;
 const MIN_YEAR = 1800;
 const MAX_YEAR = new Date().getFullYear();
 
+/** Period labels the year slider creates, such as "1850–1900". */
+const isCustomRange = (period: string) => /^\d{4}–\d{4}$/.test(period);
+
 export function FilterBar() {
   const [activeDropdown, setActiveDropdown] = useState<FilterCategory>(null);
   const [searchInput, setSearchInput] = useState("");
   const [yearRangeMin, setYearRangeMin] = useState(MIN_YEAR);
   const [yearRangeMax, setYearRangeMax] = useState(MAX_YEAR);
-  const [isCustomRangeActive, setIsCustomRangeActive] = useState(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
   
-  const { 
-    filters, 
-    setFilters, 
-    resetView,
-    isSearchMode,
-    search,
-    performSearch,
-    clearSearch,
-    isAnyTileLoading,
-  } = useCanvasStore();
+  // Select only what the bar shows, so panning the canvas does not re-render it.
+  const { filters, isSearchMode, search, tilesLoading } = useCanvasStore(
+    useShallow((s) => ({
+      filters: s.filters,
+      isSearchMode: s.isSearchMode,
+      search: s.search,
+      tilesLoading: s.isAnyTileLoading(),
+    }))
+  );
+  const { setFilters, resetView, performSearch, clearSearch } = useCanvasStore.getState();
   const hasActiveFilters = hasSelectedFilters(filters);
-
-  // Use store's loading check - more stable than watching tiles Map
-  const tilesLoading = isAnyTileLoading();
+  const isCustomRangeActive = filters.periods?.some(isCustomRange) ?? false;
 
   // Close dropdown when clicking outside
   useEffect(() => {
@@ -53,19 +55,14 @@ export function FilterBar() {
 
   // Track last searched query to prevent duplicate searches
   const lastSearchedRef = useRef<string>("");
-  const isSearchingRef = useRef<boolean>(false);
 
-  // Debounced real-time search as the query or active filters change
+  // Debounced real-time search as the query or active filters change. A search started
+  // while an earlier one is in flight replaces it; the store ignores the older response.
   useEffect(() => {
     const trimmed = searchInput.trim();
     const shouldSearch = Boolean(trimmed) || hasActiveFilters;
     const searchKey = shouldSearch ? `${trimmed}::${JSON.stringify(filters)}` : "";
-    
-    // Skip if currently searching
-    if (isSearchingRef.current) {
-      return;
-    }
-    
+
     if (!shouldSearch) {
       if (lastSearchedRef.current || isSearchMode) {
         const timeout = setTimeout(() => {
@@ -81,11 +78,9 @@ export function FilterBar() {
     // If input has content and different from last search, trigger search
     if (searchKey !== lastSearchedRef.current) {
       const debounceMs = trimmed ? 400 : 120;
-      const timeout = setTimeout(async () => {
-        isSearchingRef.current = true;
+      const timeout = setTimeout(() => {
         lastSearchedRef.current = searchKey;
-        await performSearch(trimmed);
-        isSearchingRef.current = false;
+        performSearch(trimmed);
       }, debounceMs);
       return () => clearTimeout(timeout);
     }
@@ -96,9 +91,10 @@ export function FilterBar() {
     e.preventDefault();
     const trimmed = searchInput.trim();
     if (trimmed || hasActiveFilters) {
+      lastSearchedRef.current = `${trimmed}::${JSON.stringify(filters)}`;
       performSearch(trimmed);
     }
-  }, [searchInput, hasActiveFilters, performSearch]);
+  }, [searchInput, filters, hasActiveFilters, performSearch]);
 
   // Handle clearing search
   const handleClearSearch = useCallback(() => {
@@ -117,7 +113,9 @@ export function FilterBar() {
           searchInputRef.current?.focus();
         }
       }
-      if (e.key === "Escape" && isSearchMode) {
+      // Escape belongs to the drawer or reader while one is open on top of the canvas.
+      const hasOverlay = useCanvasStore.getState().selectedItemId !== null || useViewerStore.getState().isOpen;
+      if (e.key === "Escape" && isSearchMode && !hasOverlay) {
         handleClearSearch();
       }
     };
@@ -160,9 +158,8 @@ export function FilterBar() {
     const current = filters.periods || [];
     const newPeriods = current.filter((p) => p !== label);
     
-    // Check if removing a custom range
-    if (label.match(/^\d{4}–\d{4}$/)) {
-      setIsCustomRangeActive(false);
+    // Removing the slider's range also resets the slider
+    if (isCustomRange(label)) {
       setYearRangeMin(MIN_YEAR);
       setYearRangeMax(MAX_YEAR);
     }
@@ -170,39 +167,27 @@ export function FilterBar() {
     updateFilter({ ...filters, periods: newPeriods.length ? newPeriods : undefined });
   };
 
-  // Debounced real-time year range filter
+  // Debounced real-time year range filter: the slider's range is kept as one period label.
   useEffect(() => {
-    // Skip if slider is at default full range
+    const current = filters.periods || [];
+    const withoutCustom = current.filter((p) => !isCustomRange(p));
+
+    // At the full range the slider filters nothing, so drop its label if present.
     if (yearRangeMin === MIN_YEAR && yearRangeMax === MAX_YEAR) {
-      // If there was a custom range active, remove it
-      if (isCustomRangeActive) {
-        setIsCustomRangeActive(false);
-        const current = filters.periods || [];
-        const withoutCustom = current.filter(p => !p.match(/^\d{4}–\d{4}$/));
-        if (withoutCustom.length !== current.length) {
-          updateFilter({ ...filters, periods: withoutCustom.length ? withoutCustom : undefined });
-        }
+      if (withoutCustom.length !== current.length) {
+        updateFilter({ ...filters, periods: withoutCustom.length ? withoutCustom : undefined });
       }
       return;
     }
-    
-    // Debounce the filter update
+
+    const label = `${yearRangeMin}–${yearRangeMax}`;
+    if (current.includes(label)) return;
+
     const timeout = setTimeout(() => {
-      const label = `${yearRangeMin}–${yearRangeMax}`;
-      const current = filters.periods || [];
-      
-      // Check if this exact range is already applied
-      if (current.includes(label)) return;
-      
-      // Remove any existing custom ranges (format: YYYY–YYYY)
-      const withoutCustom = current.filter(p => !p.match(/^\d{4}–\d{4}$/));
-      
-      setIsCustomRangeActive(true);
       updateFilter({ ...filters, periods: [...withoutCustom, label] });
     }, 300);
-    
     return () => clearTimeout(timeout);
-  }, [yearRangeMin, yearRangeMax, filters, isCustomRangeActive, updateFilter]);
+  }, [yearRangeMin, yearRangeMax, filters, updateFilter]);
 
   // Reset year range slider
   const resetYearRange = useCallback(() => {
@@ -215,7 +200,6 @@ export function FilterBar() {
     // Reset year range slider
     setYearRangeMin(MIN_YEAR);
     setYearRangeMax(MAX_YEAR);
-    setIsCustomRangeActive(false);
     // Clear all filters
     updateFilter({});
     setActiveDropdown(null);

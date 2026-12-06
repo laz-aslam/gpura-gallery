@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useCallback, useEffect } from "react";
+import { useState, useEffect } from "react";
 
 interface CitationModalProps {
   isOpen: boolean;
@@ -35,23 +35,31 @@ export function CitationModal({
   const [includePage, setIncludePage] = useState(true);
   const [copied, setCopied] = useState(false);
 
-  // Reset copied state when format changes
-  useEffect(() => {
+  const selectFormat = (next: CitationFormat) => {
+    setFormat(next);
     setCopied(false);
-  }, [format, includePage]);
+  };
 
-  // Handle escape key to close
+  const toggleIncludePage = (next: boolean) => {
+    setIncludePage(next);
+    setCopied(false);
+  };
+
+  // Escape closes only this modal. Listening in the capture phase runs this before the
+  // document viewer's own Escape handler, which stopPropagation then skips.
   useEffect(() => {
     if (!isOpen) return;
-    
+
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
         onClose();
       }
     };
-    
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
+
+    window.addEventListener("keydown", handleKeyDown, true);
+    return () => window.removeEventListener("keydown", handleKeyDown, true);
   }, [isOpen, onClose]);
 
   const pageParam = includePage && currentPage > 1 ? `?p=${currentPage}` : "";
@@ -93,7 +101,7 @@ export function CitationModal({
     }
   };
 
-  const generateCitation = useCallback((): string => {
+  const generateCitation = (): string => {
     switch (format) {
       case "link":
         return shareUrl;
@@ -166,7 +174,7 @@ ${pagesLine}  url = {${shareUrl}},
       default:
         return shareUrl;
     }
-  }, [format, shareUrl, title, hasAuthors, authorString, authorLast, authorFirst, yearStr, publisherStr, pageStr, includePage, currentPage, itemId, accessDate]);
+  };
 
   const handleCopy = async () => {
     const text = generateCitation();
@@ -251,7 +259,7 @@ ${pagesLine}  url = {${shareUrl}},
           {formats.map((f) => (
             <button
               key={f.id}
-              onClick={() => setFormat(f.id)}
+              onClick={() => selectFormat(f.id)}
               className={`flex-1 min-w-0 py-2 px-2 md:px-3 rounded-lg text-xs md:text-sm font-medium transition-all whitespace-nowrap ${
                 format === f.id 
                   ? "bg-white text-black shadow-sm" 
@@ -270,7 +278,7 @@ ${pagesLine}  url = {${shareUrl}},
               <input
                 type="checkbox"
                 checked={includePage}
-                onChange={(e) => setIncludePage(e.target.checked)}
+                onChange={(e) => toggleIncludePage(e.target.checked)}
                 className="sr-only peer"
               />
               <div 

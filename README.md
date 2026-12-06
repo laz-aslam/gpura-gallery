@@ -14,7 +14,7 @@ Gpura Gallery is an immersive visual discovery interface for browsing Kerala's d
 
 - **Infinite Canvas** — Pan in all directions, images scattered organically like a mural
 - **Momentum Scrolling** — Smooth, fluid interactions with physics-based momentum
-- **Search** — Find items across 6,700+ digitised artefacts
+- **Search** — Find items across 9,000+ digitised artefacts
 - **PDF Viewer** — Read digitised documents with an integrated PDF viewer
 - **Minimal UI** — Images are the focus, metadata appears on hover
 - **Fast** — Tile-based loading with viewport culling
@@ -75,28 +75,35 @@ src/
 ├── app/
 │   ├── api/              # API routes (search, tiles, item, pdf, manifest)
 │   ├── [id]/             # Individual item viewer page
+│   ├── discover/         # Crawlable browse pages by language and type
+│   ├── sitemap.ts        # Sitemap of every catalog item
 │   └── page.tsx          # Main canvas page
 ├── components/
-│   ├── InfiniteCanvas.tsx    # Canvas with pan/zoom
+│   ├── InfiniteCanvas.tsx    # Canvas with pan and momentum
 │   ├── CanvasItemCard.tsx    # Image cards
 │   ├── FilterBar.tsx         # Search & filters
 │   ├── ItemDrawer.tsx        # Detail drawer
-│   ├── DocumentViewer.tsx    # Document display
+│   ├── DocumentViewer.tsx    # IIIF reader
 │   ├── PdfViewer.tsx         # PDF reader
 │   ├── CitationModal.tsx     # Citation generator
-│   └── InfoButton.tsx        # Info tooltip
+│   └── archive/              # Server-rendered SEO content
 ├── hooks/
 │   ├── useDeviceType.ts      # Device detection
 │   └── usePageUrlSync.ts     # URL state sync
 ├── store/
-│   ├── canvas-store.ts       # Camera, tiles state
+│   ├── canvas-store.ts       # Camera, tiles, search state
 │   └── viewer-store.ts       # Viewer state
-├── server/adapters/
-│   ├── DataAdapter.ts        # Adapter interface
-│   └── GpuraCatalogAdapter.ts # gpura.org catalog API integration
+├── server/
+│   ├── adapters/
+│   │   ├── DataAdapter.ts          # Adapter interface
+│   │   └── GpuraCatalogAdapter.ts  # gpura.org catalog API integration
+│   ├── archive-proxy.ts      # Allowlisted fetches for the PDF and manifest proxies
+│   └── archive.ts            # Item lists for static pages and the sitemap
 └── lib/
     ├── types.ts              # TypeScript types
     ├── canvas-utils.ts       # Position/culling math
+    ├── iiif.ts               # IIIF manifest parsing
+    ├── cache.ts              # Bounded in-memory server cache
     └── preload.ts            # Image preloading
 ```
 

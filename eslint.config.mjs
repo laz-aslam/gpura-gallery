@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Amp agent workspace files (scratch scripts, screenshots), not part of the app.
+    ".amp/**",
   ]),
 ]);
 

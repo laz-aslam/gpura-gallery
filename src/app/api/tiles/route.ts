@@ -8,7 +8,7 @@ import { canvasConfig } from "@/config/site";
 const pendingRevalidations = new Set<string>();
 
 // In-memory cache for tiles
-const tileCache = getCache<TileResponse>("tiles");
+const tileCache = getCache<TileResponse>("tiles", 2000);
 
 // Background revalidation - doesn't block the response
 async function revalidateTileInBackground(
@@ -61,11 +61,12 @@ export async function GET(request: NextRequest) {
     }
 
     const q = searchParams.get("q") || undefined;
-    const limit = parseInt(
-      searchParams.get("limit") || String(canvasConfig.ITEMS_PER_TILE),
-      10
+    const limit = Math.min(
+      canvasConfig.ITEMS_PER_TILE,
+      Math.max(1, parseInt(searchParams.get("limit") || "", 10) || canvasConfig.ITEMS_PER_TILE)
     );
-    const seed = parseInt(searchParams.get("seed") || "0", 10);
+    // Clamp the seed to the variants clients use, so arbitrary seeds cannot multiply cache entries.
+    const seed = Math.abs(parseInt(searchParams.get("seed") || "0", 10) || 0) % canvasConfig.TILE_SEED_VARIANTS;
 
     let filters: SearchFilters | undefined;
     const filtersParam = searchParams.get("filters");
@@ -78,7 +79,7 @@ export async function GET(request: NextRequest) {
     }
 
     // Create cache key - include seed for per-session variety
-    const cacheKey = `${tileX},${tileY}:${q || ""}:${filtersParam || ""}:${seed}`;
+    const cacheKey = `${tileX},${tileY}:${q || ""}:${filtersParam || ""}:${seed}:${limit}`;
 
     // Check cache - serve stale while revalidating
     const cached = tileCache.getStale(cacheKey, CACHE_TTL.DEFAULT, CACHE_TTL.STALE);
@@ -116,7 +117,6 @@ export async function GET(request: NextRequest) {
 
     // Store in cache
     tileCache.set(cacheKey, response);
-    tileCache.cleanup(CACHE_TTL.STALE, 1000);
 
     return NextResponse.json(response, {
       headers: {

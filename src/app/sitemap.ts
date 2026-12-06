@@ -3,7 +3,7 @@ import { buildSiteUrl } from "@/lib/site-url";
 import { LANGUAGE_LABELS, TYPE_LABELS } from "@/lib/types";
 import { getSitemapItemIds } from "@/server/archive";
 
-export const revalidate = 86400;
+// Rendered on request so builds do not depend on the gpura API; getSitemapItemIds caches the item list.
 export const dynamic = "force-dynamic";
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {

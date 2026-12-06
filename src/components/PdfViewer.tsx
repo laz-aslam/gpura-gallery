@@ -4,11 +4,13 @@ import { useState, useCallback, useRef, useEffect } from "react";
 import { useDrag } from "@use-gesture/react";
 import { Document, Page, pdfjs } from "react-pdf";
 import { useViewerStore } from "@/store/viewer-store";
+import { PageInput } from "./PageInput";
 import "react-pdf/dist/Page/AnnotationLayer.css";
 import "react-pdf/dist/Page/TextLayer.css";
 
-// Configure PDF.js worker
-pdfjs.GlobalWorkerOptions.workerSrc = `//unpkg.com/pdfjs-dist@${pdfjs.version}/build/pdf.worker.min.mjs`;
+// Serve the PDF.js worker from this app's bundle, so it always matches react-pdf's
+// pdfjs-dist version and the reader does not depend on a third-party CDN.
+pdfjs.GlobalWorkerOptions.workerSrc = new URL("pdfjs-dist/build/pdf.worker.min.mjs", import.meta.url).toString();
 
 type ViewMode = "single" | "double";
 
@@ -392,17 +394,11 @@ export function PdfViewer({ url, isMobile, isTouch, initialPage = 1 }: PdfViewer
               </button>
 
               <div className="flex items-center gap-2">
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  pattern="[0-9]*"
-                  value={currentPage}
-                  onChange={(e) => {
-                    const page = parseInt(e.target.value, 10);
-                    if (!isNaN(page)) goToPage(page);
-                  }}
-                  className="w-16 px-2 py-1 rounded text-center text-sm tabular-nums"
-                  style={{ background: "rgba(255,255,255,0.1)", border: "1px solid rgba(255,255,255,0.1)" }}
+                <PageInput
+                  key={currentPage}
+                  page={currentPage}
+                  totalPages={numPages || 1}
+                  onGoToPage={goToPage}
                 />
                 <span className="text-sm" style={{ color: "#666" }}>/ {numPages}</span>
               </div>

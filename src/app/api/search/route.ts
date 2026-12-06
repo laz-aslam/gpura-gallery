@@ -4,15 +4,14 @@ import { getCache, CACHE_TTL, CACHE_HEADERS } from "@/lib/cache";
 import type { SearchFilters, SearchResponse } from "@/lib/types";
 
 // In-memory cache for search results
-const searchCache = getCache<SearchResponse>("search");
+const searchCache = getCache<SearchResponse>("search", 200);
 
 export async function GET(request: NextRequest) {
   try {
     const searchParams = request.nextUrl.searchParams;
     const q = searchParams.get("q") || "";
-    const page = parseInt(searchParams.get("page") || "1", 10);
-    const pageSize = parseInt(searchParams.get("pageSize") || "50", 10);
-    const scanFilters = searchParams.get("scan") === "1";
+    const page = Math.max(1, parseInt(searchParams.get("page") || "1", 10) || 1);
+    const pageSize = Math.min(100, Math.max(1, parseInt(searchParams.get("pageSize") || "50", 10) || 50));
 
     // Parse filters if provided
     let filters: SearchFilters | undefined;
@@ -39,7 +38,7 @@ export async function GET(request: NextRequest) {
     }
 
     // Create cache key
-    const cacheKey = `${q}:${page}:${pageSize}:${filtersParam || ""}:scan=${scanFilters ? "1" : "0"}`;
+    const cacheKey = `${q}:${page}:${pageSize}:${filtersParam || ""}`;
 
     // Check cache
     const cached = searchCache.get(cacheKey, CACHE_TTL.DEFAULT);
@@ -59,12 +58,10 @@ export async function GET(request: NextRequest) {
       filters,
       page,
       pageSize,
-      scanFilters,
     });
 
     // Store in cache
     searchCache.set(cacheKey, response);
-    searchCache.cleanup(CACHE_TTL.DEFAULT, 200);
 
     return NextResponse.json(response, {
       headers: {

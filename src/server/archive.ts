@@ -1,4 +1,5 @@
 import { cache } from "react";
+import { unstable_cache } from "next/cache";
 import { getDataAdapter } from "@/server/adapters/DataAdapter";
 import { LANGUAGE_LABELS, TYPE_LABELS, type ArchiveItem } from "@/lib/types";
 
@@ -62,38 +63,40 @@ export const getItemsByType = cache(async (
   })
 );
 
-export async function getSitemapItemIds(): Promise<string[]> {
-  const adapter = await getAdapter();
+/**
+ * Every catalog item ID. Throws when any page fails, so a partial list is never cached.
+ */
+async function listAllItemIds(): Promise<string[]> {
+  const adapter = await getDataAdapter();
   const ids = new Set<string>();
 
-  try {
-    const firstPage = await adapter.search({ page: 1, pageSize: SITEMAP_PAGE_SIZE });
-    for (const item of firstPage.items) {
-      ids.add(item.id);
-    }
+  const firstPage = await adapter.search({ page: 1, pageSize: SITEMAP_PAGE_SIZE });
+  for (const item of firstPage.items) ids.add(item.id);
 
-    const totalPages = Math.max(1, Math.ceil(firstPage.total / SITEMAP_PAGE_SIZE));
-
-    for (let page = 2; page <= totalPages; page += 1) {
-      try {
-        const response = await adapter.search({ page, pageSize: SITEMAP_PAGE_SIZE });
-        if (response.items.length === 0) {
-          break;
-        }
-
-        for (const item of response.items) {
-          ids.add(item.id);
-        }
-      } catch (error) {
-        console.error(`Skipping sitemap page ${page}:`, error);
-        break;
-      }
-    }
-  } catch (error) {
-    console.error("Falling back to a partial sitemap:", error);
+  const totalPages = Math.max(1, Math.ceil(firstPage.total / SITEMAP_PAGE_SIZE));
+  for (let page = 2; page <= totalPages; page += 1) {
+    const response = await adapter.search({ page, pageSize: SITEMAP_PAGE_SIZE });
+    if (response.items.length === 0) break;
+    for (const item of response.items) ids.add(item.id);
   }
 
   return Array.from(ids);
+}
+
+/** Reading the whole catalog takes ~100 API requests, so the list is reused for a day. */
+const getCachedItemIds = unstable_cache(listAllItemIds, ["sitemap-item-ids"], { revalidate: 86400 });
+
+/**
+ * The sitemap renders on request rather than at build time, so builds do not depend on
+ * the gpura API. When the API fails, it lists only static pages and retries next request.
+ */
+export async function getSitemapItemIds(): Promise<string[]> {
+  try {
+    return await getCachedItemIds();
+  } catch (error) {
+    console.error("Rendering the sitemap without item pages:", error);
+    return [];
+  }
 }
 
 export function getDiscoverLanguageLinks() {

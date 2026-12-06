@@ -4,7 +4,7 @@ import { getCache, CACHE_TTL, CACHE_HEADERS } from "@/lib/cache";
 import type { ItemDetail } from "@/lib/types";
 
 // In-memory cache for item details
-const itemCache = getCache<ItemDetail>("items");
+const itemCache = getCache<ItemDetail>("items", 500);
 
 export async function GET(
   request: NextRequest,
@@ -44,7 +44,6 @@ export async function GET(
 
     // Store in cache
     itemCache.set(id, item);
-    itemCache.cleanup(CACHE_TTL.DEFAULT);
 
     return NextResponse.json(item, {
       headers: {

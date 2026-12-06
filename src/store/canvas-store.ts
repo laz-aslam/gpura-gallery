@@ -25,14 +25,22 @@ interface SearchState {
   hasMore: boolean;
 }
 
-const CACHE_TTL = 30 * 60 * 1000; // 30 minutes - match server cache
+const CACHE_TTL = 30 * 60 * 1000; // 30 minutes
+const TILE_RETRY_DELAY = 10 * 1000;
 const MAX_CONCURRENT_REQUESTS = 6; // Limit concurrent fetches
 const inFlightRequests = new Map<string, Promise<void>>();
 let activeRequestCount = 0; // Track actual in-flight requests separately
 const requestQueue: Array<{ key: string; doFetch: () => void }> = [];
 
-// Generate a random session seed on page load for tile variety
-const sessionSeed = Math.floor(Math.random() * 10000);
+/**
+ * Incremented by every new search and by clearSearch. A response is applied only while
+ * its search is still the latest, so a slow older query cannot overwrite a newer one.
+ */
+let searchGeneration = 0;
+
+// Pick one of a few canvas arrangements per page load, so tiles vary between visits
+// while staying cacheable on the server.
+const sessionSeed = Math.floor(Math.random() * canvasConfig.TILE_SEED_VARIANTS);
 
 // Process the queue when a request completes
 function processQueue() {
@@ -79,20 +87,17 @@ interface CanvasState {
   setViewport: (width: number, height: number) => void;
   resetView: () => void;
   loadTile: (tileX: number, tileY: number) => Promise<void>;
-  getTileData: (tileX: number, tileY: number) => TileData | undefined;
   clearTiles: () => void;
   setQuery: (query: string) => void;
   setFilters: (filters: SearchFilters) => void;
   setSelectedItem: (id: string | null) => void;
   setDragging: (isDragging: boolean) => void;
-  getAllVisibleItems: () => CanvasItem[];
   isAnyTileLoading: () => boolean;
   
   // Search mode actions
   performSearch: (query?: string) => Promise<void>;
   loadMoreSearchResults: () => Promise<void>;
   clearSearch: () => void;
-  getSearchResultsAsCanvasItems: () => CanvasItem[];
 }
 
 export const useCanvasStore = create<CanvasState>((set, get) => ({
@@ -140,10 +145,13 @@ export const useCanvasStore = create<CanvasState>((set, get) => ({
       hashFilters(requestFilters)
     );
 
+    // A loaded tile stays fresh even when empty, since filters can leave a tile with no
+    // matches; a failed tile is retried after a pause instead of on every camera move.
     const existing = state.tiles.get(key);
     if (existing) {
       const age = Date.now() - existing.timestamp;
-      if (existing.loading || (existing.items.length > 0 && age < CACHE_TTL)) {
+      const ttl = existing.error ? TILE_RETRY_DELAY : CACHE_TTL;
+      if (existing.loading || age < ttl) {
         return;
       }
     }
@@ -230,17 +238,6 @@ export const useCanvasStore = create<CanvasState>((set, get) => ({
     return fetchPromise;
   },
 
-  getTileData: (tileX, tileY) => {
-    const state = get();
-    const key = getTileKey(
-      tileX,
-      tileY,
-      state.query,
-      hashFilters(state.filters)
-    );
-    return state.tiles.get(key);
-  },
-
   clearTiles: () => {
     inFlightRequests.clear();
     requestQueue.length = 0; // Clear pending queue
@@ -259,23 +256,6 @@ export const useCanvasStore = create<CanvasState>((set, get) => ({
 
   setSelectedItem: (id) => set({ selectedItemId: id }),
   setDragging: (isDragging) => set({ isDragging }),
-
-  getAllVisibleItems: () => {
-    const state = get();
-    const allItems: CanvasItem[] = [];
-
-    state.tiles.forEach((tileData, key) => {
-      if (!matchesCurrentTileContext(key, state.query, state.filters)) {
-        return;
-      }
-
-      if (!tileData.loading && tileData.items.length > 0) {
-        allItems.push(...tileData.items);
-      }
-    });
-
-    return allItems;
-  },
 
   isAnyTileLoading: () => {
     const state = get();
@@ -301,6 +281,8 @@ export const useCanvasStore = create<CanvasState>((set, get) => ({
       return;
     }
 
+    const generation = ++searchGeneration;
+
     // Clear tiles when entering search mode
     get().clearTiles();
 
@@ -320,7 +302,6 @@ export const useCanvasStore = create<CanvasState>((set, get) => ({
 
     try {
       const state = get();
-      const shouldScanFilters = !trimmedQuery && hasFilters;
       const params = new URLSearchParams({
         page: "1",
         pageSize: "100",
@@ -334,17 +315,14 @@ export const useCanvasStore = create<CanvasState>((set, get) => ({
         params.set("filters", JSON.stringify(state.filters));
       }
 
-      if (shouldScanFilters) {
-        params.set("scan", "1");
-      }
-
       const response = await fetch(`/api/search?${params}`);
       if (!response.ok) {
         throw new Error("Search failed");
       }
 
       const data = await response.json();
-      
+      if (generation !== searchGeneration) return;
+
       set({
         search: {
           results: data.items || [],
@@ -355,6 +333,7 @@ export const useCanvasStore = create<CanvasState>((set, get) => ({
         },
       });
     } catch (error) {
+      if (generation !== searchGeneration) return;
       set({
         search: {
           results: [],
@@ -375,15 +354,13 @@ export const useCanvasStore = create<CanvasState>((set, get) => ({
     }
 
     const nextPage = state.search.page + 1;
+    const generation = searchGeneration;
 
     set((s) => ({
       search: { ...s.search, loading: true },
     }));
 
     try {
-      const shouldScanFilters = !state.query && Object.values(state.filters).some((value) =>
-        Array.isArray(value) ? value.length > 0 : value !== undefined
-      );
       const params = new URLSearchParams({
         page: nextPage.toString(),
         pageSize: "100",
@@ -397,17 +374,14 @@ export const useCanvasStore = create<CanvasState>((set, get) => ({
         params.set("filters", JSON.stringify(state.filters));
       }
 
-      if (shouldScanFilters) {
-        params.set("scan", "1");
-      }
-
       const response = await fetch(`/api/search?${params}`);
       if (!response.ok) {
         throw new Error("Search failed");
       }
 
       const data = await response.json();
-      
+      if (generation !== searchGeneration) return;
+
       set((s) => ({
         search: {
           results: [...s.search.results, ...(data.items || [])],
@@ -418,6 +392,7 @@ export const useCanvasStore = create<CanvasState>((set, get) => ({
         },
       }));
     } catch (error) {
+      if (generation !== searchGeneration) return;
       set((s) => ({
         search: {
           ...s.search,
@@ -429,6 +404,7 @@ export const useCanvasStore = create<CanvasState>((set, get) => ({
   },
 
   clearSearch: () => {
+    searchGeneration += 1;
     set({
       query: "",
       isSearchMode: false,
@@ -444,60 +420,67 @@ export const useCanvasStore = create<CanvasState>((set, get) => ({
     });
     get().clearTiles();
   },
-
-  getSearchResultsAsCanvasItems: () => {
-    const state = get();
-    if (!state.isSearchMode) return [];
-
-    const { CARD_WIDTH, CARD_HEIGHT, CARD_GAP } = canvasConfig;
-    const seenIds = new Set<string>();
-    const renderableResults = state.search.results.filter((item) => {
-      if (seenIds.has(item.id)) {
-        return false;
-      }
-
-      const thumbnailUrl = item.thumbnailUrl?.trim();
-      if (!thumbnailUrl) {
-        return false;
-      }
-
-      seenIds.add(item.id);
-      return true;
-    });
-    
-    // Calculate how many columns fit in the viewport (responsive)
-    const viewportWidth = state.viewportWidth || 1200;
-    const cardWithGap = CARD_WIDTH + CARD_GAP;
-    const cols = Math.max(1, Math.floor((viewportWidth - CARD_GAP) / cardWithGap));
-
-    // Match the normal browse view by packing results from the top-left edge.
-    const startX = CARD_GAP / 2;
-
-    // Start Y below the header (with some padding)
-    const startY = 80;
-
-    // Convert search results to canvas items in a dense grid
-    return renderableResults.map((item, index) => {
-      const col = index % cols;
-      const row = Math.floor(index / cols);
-
-      const x = startX + col * cardWithGap;
-      const y = startY + row * (CARD_HEIGHT + CARD_GAP);
-
-      // Slight rotation for visual interest
-      const seed = parseInt(item.id, 10) || index;
-      const rotation = (Math.sin(seed * 12.9898) * 43758.5453 % 1 - 0.5) * 4;
-
-      return {
-        ...item,
-        x,
-        y,
-        width: CARD_WIDTH,
-        height: CARD_HEIGHT,
-        rotation,
-        tileX: 0,
-        tileY: Math.floor(index / (cols * 5)),
-      };
-    });
-  },
 }));
+
+/**
+ * Items from the loaded tiles of the current query and filters.
+ */
+export function collectTileItems(
+  tiles: Map<string, TileData>,
+  query: string,
+  filters: SearchFilters
+): CanvasItem[] {
+  const allItems: CanvasItem[] = [];
+
+  tiles.forEach((tileData, key) => {
+    if (!matchesCurrentTileContext(key, query, filters)) return;
+    if (!tileData.loading && tileData.items.length > 0) {
+      allItems.push(...tileData.items);
+    }
+  });
+
+  return allItems;
+}
+
+/**
+ * Lays out search results in a dense grid as wide as the viewport, skipping duplicates
+ * and results without a thumbnail.
+ */
+export function layoutSearchResults(results: ArchiveItem[], viewportWidth: number): CanvasItem[] {
+  const { CARD_WIDTH, CARD_HEIGHT, CARD_GAP } = canvasConfig;
+  const seenIds = new Set<string>();
+  const renderableResults = results.filter((item) => {
+    if (seenIds.has(item.id) || !item.thumbnailUrl?.trim()) return false;
+    seenIds.add(item.id);
+    return true;
+  });
+
+  // Calculate how many columns fit in the viewport (responsive)
+  const cardWithGap = CARD_WIDTH + CARD_GAP;
+  const cols = Math.max(1, Math.floor(((viewportWidth || 1200) - CARD_GAP) / cardWithGap));
+
+  // Match the normal browse view by packing results from the top-left edge,
+  // starting below the header.
+  const startX = CARD_GAP / 2;
+  const startY = 80;
+
+  return renderableResults.map((item, index) => {
+    const col = index % cols;
+    const row = Math.floor(index / cols);
+
+    // Slight rotation for visual interest, between -2 and +2 degrees
+    const noise = Math.sin((index + 1) * 12.9898) * 43758.5453;
+    const rotation = (noise - Math.floor(noise) - 0.5) * 4;
+
+    return {
+      ...item,
+      x: startX + col * cardWithGap,
+      y: startY + row * (CARD_HEIGHT + CARD_GAP),
+      width: CARD_WIDTH,
+      height: CARD_HEIGHT,
+      rotation,
+      tileX: 0,
+      tileY: Math.floor(index / (cols * 5)),
+    };
+  });
+}

@@ -1,5 +1,5 @@
 import { canvasConfig } from "@/config/site";
-import type { ArchiveItem, CanvasItem, ViewportBounds } from "./types";
+import type { ArchiveItem, CanvasItem } from "./types";
 
 const {
   CARD_WIDTH,
@@ -118,23 +118,6 @@ export function itemsToCanvasItems(
       tileY,
     };
   });
-}
-
-/**
- * Get viewport bounds in world space
- */
-export function getViewportBounds(
-  cameraX: number,
-  cameraY: number,
-  viewportWidth: number,
-  viewportHeight: number
-): ViewportBounds {
-  return {
-    left: -cameraX,
-    top: -cameraY,
-    right: -cameraX + viewportWidth,
-    bottom: -cameraY + viewportHeight,
-  };
 }
 
 /**

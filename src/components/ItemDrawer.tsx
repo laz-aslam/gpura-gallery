@@ -9,7 +9,8 @@ import { preloadIIIFManifest } from "@/lib/preload";
 import type { ItemDetail } from "@/lib/types";
 
 export function ItemDrawer() {
-  const { selectedItemId, setSelectedItem } = useCanvasStore();
+  const selectedItemId = useCanvasStore((s) => s.selectedItemId);
+  const setSelectedItem = useCanvasStore((s) => s.setSelectedItem);
   const openViewer = useViewerStore((s) => s.openViewer);
   const { isMobile } = useDeviceType();
   const [item, setItem] = useState<ItemDetail | null>(null);
@@ -109,13 +110,20 @@ export function ItemDrawer() {
       return;
     }
 
+    // Aborted when another item is selected, so a slow response for the previous
+    // item cannot replace the one now shown.
+    const controller = new AbortController();
+
     const fetchItem = async () => {
       setLoading(true);
       setError(null);
+      setItem(null);
       setImageLoaded(false);
 
       try {
-        const response = await fetch(`/api/item/${selectedItemId}`);
+        const response = await fetch(`/api/item/${encodeURIComponent(selectedItemId)}`, {
+          signal: controller.signal,
+        });
         if (!response.ok) {
           if (response.status === 404) {
             setError("Item not found");
@@ -127,14 +135,16 @@ export function ItemDrawer() {
         const data = await response.json();
         setItem(data);
       } catch (err) {
+        if (controller.signal.aborted) return;
         console.error("Error fetching item:", err);
         setError(err instanceof Error ? err.message : "Failed to load item");
       } finally {
-        setLoading(false);
+        if (!controller.signal.aborted) setLoading(false);
       }
     };
 
     fetchItem();
+    return () => controller.abort();
   }, [selectedItemId]);
 
   // Preload first pages when item with viewable content is loaded
@@ -157,9 +167,10 @@ export function ItemDrawer() {
   // Close on Escape key
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && selectedItemId) {
-        handleClose();
-      }
+      // The reader opens on top of the drawer, so its Escape must not close the drawer too.
+      if (e.key !== "Escape" || !selectedItemId) return;
+      if (e.defaultPrevented || useViewerStore.getState().isOpen) return;
+      handleClose();
     };
 
     window.addEventListener("keydown", handleKeyDown);
@@ -346,8 +357,9 @@ export function ItemDrawer() {
         {/* Footer with CTAs */}
         {item && !loading && (
           <div
-            className={`p-6 space-y-3 ${isMobile ? "pt-4 safe-area-bottom" : "pt-0"}`}
-            style={isMobile ? { boxShadow: "0 -12px 24px -12px rgba(0,0,0,0.8)" } : undefined}
+            className={`p-6 pt-4 space-y-3 ${isMobile ? "safe-area-bottom" : ""}`}
+            // Separates the buttons from details scrolling underneath them.
+            style={{ boxShadow: "0 -12px 24px -12px rgba(0,0,0,0.8)", borderTop: "1px solid rgba(255,255,255,0.06)" }}
           >
             {/* Mobile: gpura.org first, then Read Document */}
             {isMobile ? (

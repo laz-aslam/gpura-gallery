@@ -86,7 +86,6 @@ export type ItemDetail = ArchiveItem & {
   fullImageUrl?: string | null; // Full resolution image for detail view
   media?: MediaFile[]; // All media files (PDFs, images, etc.)
   documentSource?: DocumentSource | null; // IIIF manifest or PDF URL for viewing
-  raw?: unknown; // Optional raw catalog payload for debugging
 };
 
 // ============================================
@@ -113,7 +112,6 @@ export type SearchRequest = {
   filters?: SearchFilters;
   page?: number;
   pageSize?: number;
-  scanFilters?: boolean;
 };
 
 /**
@@ -180,16 +178,6 @@ export type CameraState = {
   x: number; // camera offset in px
   y: number;
   zoom: number; // 0.3 - 2.0
-};
-
-/**
- * Viewport bounds in world space
- */
-export type ViewportBounds = {
-  left: number;
-  top: number;
-  right: number;
-  bottom: number;
 };
 
 // ============================================

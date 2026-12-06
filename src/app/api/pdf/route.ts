@@ -1,9 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import { CACHE_HEADERS } from "@/lib/cache";
+import { fetchArchiveUrl, ProxyError } from "@/server/archive-proxy";
+
+/** Upstream headers that describe the bytes being streamed, including range responses. */
+const PASSTHROUGH_HEADERS = ["content-length", "content-range", "accept-ranges", "etag", "last-modified"];
 
 /**
- * PDF Proxy API - fetches PDFs from external sources and serves them
- * This bypasses CORS restrictions so react-pdf can render them
+ * PDF Proxy API - streams archive PDFs from their hosts, which send no CORS headers,
+ * so react-pdf can render them. Range requests pass through, which lets pdf.js show
+ * the first pages before the whole file arrives.
  */
 export async function GET(request: NextRequest) {
   const url = request.nextUrl.searchParams.get("url");
@@ -13,56 +18,41 @@ export async function GET(request: NextRequest) {
   }
 
   try {
-    // Validate URL
-    const pdfUrl = new URL(url);
-    
-    // Only allow PDFs from trusted domains
-    const allowedDomains = [
-      "gpura.org",
-      "www.gpura.org",
-      "keraladigitalarchive.org",
-      "artifacts.keraladigitalarchive.org",
-      "kerala-digital-archive.sgp1.digitaloceanspaces.com",
-      "digitaloceanspaces.com",
-    ];
-    
-    if (!allowedDomains.some(domain => pdfUrl.hostname.endsWith(domain))) {
-      return NextResponse.json({ error: "Domain not allowed" }, { status: 403 });
-    }
-
-    // Fetch the PDF
-    const response = await fetch(url, {
+    const range = request.headers.get("range");
+    const upstream = await fetchArchiveUrl(url, {
       headers: {
-        "Accept": "application/pdf",
+        Accept: "application/pdf",
+        // Byte ranges and Content-Length must describe the file as stored, not a compressed copy.
+        "Accept-Encoding": "identity",
         "User-Agent": "gpura-gallery/1.0",
+        ...(range ? { Range: range } : {}),
       },
+      cache: "no-store",
     });
 
-    if (!response.ok) {
+    if (!upstream.ok) {
+      await upstream.body?.cancel();
       return NextResponse.json(
-        { error: `Failed to fetch PDF: ${response.status}` },
-        { status: response.status }
+        { error: `Failed to fetch PDF: ${upstream.status}` },
+        { status: upstream.status }
       );
     }
 
-    // Get the PDF data
-    const pdfData = await response.arrayBuffer();
-
-    // Return the PDF with proper headers
-    return new NextResponse(pdfData, {
-      status: 200,
-      headers: {
-        "Content-Type": "application/pdf",
-        "Content-Length": pdfData.byteLength.toString(),
-        "Cache-Control": CACHE_HEADERS.STATIC, // 24 hours for static PDFs
-        "Access-Control-Allow-Origin": "*",
-      },
+    const headers = new Headers({
+      "Content-Type": "application/pdf",
+      "Cache-Control": CACHE_HEADERS.STATIC,
     });
+    for (const name of PASSTHROUGH_HEADERS) {
+      const value = upstream.headers.get(name);
+      if (value) headers.set(name, value);
+    }
+
+    return new NextResponse(upstream.body, { status: upstream.status, headers });
   } catch (error) {
+    if (error instanceof ProxyError) {
+      return NextResponse.json({ error: error.message }, { status: error.status });
+    }
     console.error("PDF proxy error:", error);
-    return NextResponse.json(
-      { error: "Failed to fetch PDF" },
-      { status: 500 }
-    );
+    return NextResponse.json({ error: "Failed to fetch PDF" }, { status: 500 });
   }
 }

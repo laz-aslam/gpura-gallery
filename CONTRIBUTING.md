@@ -45,9 +45,10 @@ Thank you for your interest in contributing! This project is an infinite canvas 
    git checkout -b feature/your-feature-name
    ```
 2. Make your changes
-3. Run linting:
+3. Run linting and tests:
    ```bash
    npm run lint
+   npm test
    ```
 4. Commit with a clear message:
    ```bash

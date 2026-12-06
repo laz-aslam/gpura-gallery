@@ -18,11 +18,6 @@ const nextConfig: NextConfig = {
         hostname: "kerala-digital-archive.sgp1.digitaloceanspaces.com",
         pathname: "/**",
       },
-      {
-        protocol: "https",
-        hostname: "picsum.photos",
-        pathname: "/**",
-      },
     ],
   },
 };

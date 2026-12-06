@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import { usePathname } from "next/navigation";
 
 /**
@@ -13,15 +13,10 @@ import { usePathname } from "next/navigation";
 export function usePageUrlSync(currentPage: number, isActive: boolean) {
   const pathname = usePathname();
   const lastPageRef = useRef(currentPage);
-  const [isMounted, setIsMounted] = useState(false);
 
-  // Only run on client side
+  // Effects run only in the browser, so window is available here.
   useEffect(() => {
-    setIsMounted(true);
-  }, []);
-
-  useEffect(() => {
-    if (!isMounted || !isActive || currentPage === lastPageRef.current) return;
+    if (!isActive || currentPage === lastPageRef.current) return;
     lastPageRef.current = currentPage;
 
     // Get current search params from window.location (client-side only)
@@ -39,5 +34,5 @@ export function usePageUrlSync(currentPage: number, isActive: boolean) {
 
     // Update URL without navigation (preserves scroll, state, etc.)
     window.history.replaceState(null, "", newUrl);
-  }, [currentPage, isActive, pathname, isMounted]);
+  }, [currentPage, isActive, pathname]);
 }
