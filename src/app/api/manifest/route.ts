@@ -17,6 +17,7 @@ export async function GET(request: NextRequest) {
   // Validate URL is from allowed domains
   const allowedDomains = [
     "artifacts.keraladigitalarchive.org",
+    "keralaarchives.sfo3.digitaloceanspaces.com",
     "iiif.gpura.org",
     "gpura.org",
   ];

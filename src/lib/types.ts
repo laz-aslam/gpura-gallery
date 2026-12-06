@@ -7,10 +7,10 @@
 // ============================================
 
 /**
- * Base archive item from gpura/Omeka
+ * Base archive item from the gpura catalog
  */
 export type ArchiveItem = {
-  id: string; // gpura/Omeka item ID
+  id: string; // gpura catalog item slug
   title: string;
   year?: number | null;
   language?: string | null; // e.g. "ml", "en", "ta"
@@ -86,7 +86,7 @@ export type ItemDetail = ArchiveItem & {
   fullImageUrl?: string | null; // Full resolution image for detail view
   media?: MediaFile[]; // All media files (PDFs, images, etc.)
   documentSource?: DocumentSource | null; // IIIF manifest or PDF URL for viewing
-  raw?: unknown; // Optional raw Omeka payload for debugging
+  raw?: unknown; // Optional raw catalog payload for debugging
 };
 
 // ============================================

@@ -8,7 +8,7 @@ import type {
 
 /**
  * Abstract data adapter interface
- * Implement this for different archive backends (Omeka S, custom APIs, etc.)
+ * Implement this for different archive backends (gpura catalog, custom APIs, etc.)
  */
 export interface DataAdapter {
   /**
@@ -29,12 +29,12 @@ export interface DataAdapter {
 
 /**
  * Get the singleton data adapter instance
- * Currently returns OmekaAdapter, but can be swapped for other implementations
+ * Currently returns GpuraCatalogAdapter, but can be swapped for other implementations
  */
 export async function getDataAdapter(): Promise<DataAdapter> {
   // Dynamic import to keep server-only code out of client bundle
-  const { OmekaAdapter } = await import("./OmekaAdapter");
-  return new OmekaAdapter();
+  const { GpuraCatalogAdapter } = await import("./GpuraCatalogAdapter");
+  return new GpuraCatalogAdapter();
 }
 
 

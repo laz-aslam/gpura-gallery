@@ -38,7 +38,7 @@ function buildItemDescription(title: string, type?: string | null, year?: number
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { id } = await params;
 
-  if (!/^\d+$/.test(id)) {
+  if (!/^[a-z0-9-]+$/.test(id)) {
     return { title: "gpura gallery" };
   }
 
@@ -79,7 +79,7 @@ export default async function ItemPage({ params, searchParams }: Props) {
   const { id } = await params;
   const { p } = await searchParams;
 
-  if (!/^\d+$/.test(id)) {
+  if (!/^[a-z0-9-]+$/.test(id)) {
     notFound();
   }
 

@@ -234,7 +234,7 @@ export function DocumentViewer({ onClose }: DocumentViewerProps = {}) {
   // Share current page link
   const handleShare = useCallback(async () => {
     // Extract item ID from sourceUrl
-    const match = sourceUrl?.match(/\/item\/(\d+)/);
+    const match = sourceUrl?.match(/\/items\/([a-z0-9-]+)/);
     const extractedItemId = match?.[1];
     
     if (!extractedItemId) return;

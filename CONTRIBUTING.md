@@ -34,7 +34,7 @@ Thank you for your interest in contributing! This project is an infinite canvas 
 
 - `src/app/` — Next.js pages and API routes
 - `src/components/` — React components
-- `src/server/adapters/` — Data adapters (Omeka S integration)
+- `src/server/adapters/` — Data adapters (gpura.org catalog API)
 - `src/store/` — Zustand state stores
 - `src/lib/` — Utilities and types
 

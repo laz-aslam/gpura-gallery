@@ -49,8 +49,7 @@ Open [http://localhost:3000](http://localhost:3000)
 
 ```bash
 # .env.local
-OMEKA_BASE_URL=https://gpura.org
-OMEKA_ITEMS_ENDPOINT=/api/items
+GPURA_BASE_URL=https://gpura.org  # site serving the catalog API at /api/catalog/
 ```
 
 ### Site Config
@@ -94,7 +93,7 @@ src/
 │   └── viewer-store.ts       # Viewer state
 ├── server/adapters/
 │   ├── DataAdapter.ts        # Adapter interface
-│   └── OmekaAdapter.ts       # Omeka S API integration
+│   └── GpuraCatalogAdapter.ts # gpura.org catalog API integration
 └── lib/
     ├── types.ts              # TypeScript types
     ├── canvas-utils.ts       # Position/culling math
@@ -103,9 +102,9 @@ src/
 
 ## Adapting for Other Archives
 
-This works with any [Omeka S](https://omeka.org/s/) installation:
+Data comes from gpura.org's public [catalog API](https://gpura.org/api-mcp/). To use another archive:
 
-1. Update `OMEKA_BASE_URL` in `.env.local`
+1. Point `GPURA_BASE_URL` in `.env.local` at a site with the same catalog API
 2. Update site config in `src/config/site.ts`
 3. Implement a custom adapter extending `DataAdapter` if needed
 

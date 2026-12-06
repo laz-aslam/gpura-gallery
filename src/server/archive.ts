@@ -3,7 +3,7 @@ import { getDataAdapter } from "@/server/adapters/DataAdapter";
 import { LANGUAGE_LABELS, TYPE_LABELS, type ArchiveItem } from "@/lib/types";
 
 const DEFAULT_LIST_LIMIT = 24;
-const SITEMAP_PAGE_SIZE = 50;
+const SITEMAP_PAGE_SIZE = 100;
 
 const getAdapter = cache(async () => getDataAdapter());
 
