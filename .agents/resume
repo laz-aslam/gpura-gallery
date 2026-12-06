@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Runs on each orb wake. This project needs no authentication or repair steps yet;
+# keep anything added here fast and idempotent, and install nothing.
+set -euo pipefail

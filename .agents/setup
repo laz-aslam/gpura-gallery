@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# Prepares a fresh Amp orb: installs npm dependencies and creates .env.local.
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+
+step() {
+  local name="$1"; shift
+  local start=$SECONDS
+  echo "==> $name"
+  "$@"
+  echo "    done in $((SECONDS - start))s"
+}
+
+install_deps() {
+  # npm writes node_modules/.package-lock.json after a successful install; when it is
+  # newer than package-lock.json and package.json, the restored tree is current.
+  if [[ -f node_modules/.package-lock.json \
+        && node_modules/.package-lock.json -nt package-lock.json \
+        && node_modules/.package-lock.json -nt package.json ]]; then
+    echo "    node_modules is up to date"
+  else
+    npm ci --no-audit --no-fund --prefer-offline
+  fi
+}
+
+copy_env() {
+  if [[ -f .env.local ]]; then
+    echo "    .env.local exists"
+  else
+    cp -- .env.example .env.local
+  fi
+}
+
+echo "node $(node -v), npm $(npm -v)"
+step "Install npm dependencies" install_deps
+step "Create .env.local" copy_env

@@ -39,6 +39,9 @@ yarn-error.log*
 # vercel
 .vercel
 
+# amp orb portal state
+.amp/portals/
+
 # typescript
 *.tsbuildinfo
 next-env.d.ts
