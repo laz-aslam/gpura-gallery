@@ -91,10 +91,13 @@ let indexPromise: Promise<ArchiveItem[]> | null = null;
 
 class NotFoundError extends Error {}
 
-async function fetchJson<T>(path: string, params?: URLSearchParams, attempts = 3): Promise<T> {
+class ClientError extends Error {}
+
+async function fetchJson<T>(path: string, params?: URLSearchParams, attempts = 5): Promise<T> {
   const url = `${API_BASE}${path}${params?.size ? `?${params}` : ""}`;
 
   for (let attempt = 1; ; attempt += 1) {
+    let retryAfterMs: number | null = null;
     try {
       const response = await fetch(url, {
         headers: { Accept: "application/json" },
@@ -104,14 +107,21 @@ async function fetchJson<T>(path: string, params?: URLSearchParams, attempts = 3
         throw new NotFoundError(`Not found: ${url}`);
       }
       if (!response.ok) {
-        throw new Error(`gpura catalog API error: ${response.status} for ${url}`);
+        const message = `gpura catalog API error: ${response.status} for ${url}`;
+        // Only rate limits and server errors are worth retrying.
+        if (response.status !== 429 && response.status < 500) throw new ClientError(message);
+        const retryAfter = Number(response.headers.get("retry-after"));
+        if (retryAfter > 0) retryAfterMs = Math.min(retryAfter * 1000, 10_000);
+        throw new Error(message);
       }
       return (await response.json()) as T;
     } catch (error) {
-      if (error instanceof NotFoundError || attempt >= attempts) {
+      if (error instanceof NotFoundError || error instanceof ClientError || attempt >= attempts) {
         throw error;
       }
-      await new Promise((resolve) => setTimeout(resolve, attempt * 400));
+      // Back off 0.5s, 2s, 4.5s, 8s so a brief upstream outage does not fail a build.
+      const delay = retryAfterMs ?? Math.min(attempt * attempt * 500, 8_000);
+      await new Promise((resolve) => setTimeout(resolve, delay));
     }
   }
 }
