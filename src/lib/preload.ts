@@ -12,7 +12,7 @@ const preloadedManifests = new Map<string, string[]>(); // manifest URL -> page 
  * Preload an image URL in the background
  * Uses requestIdleCallback for low-priority loading
  */
-function preloadImage(url: string): void {
+export function preloadImage(url: string): void {
   if (preloadedUrls.has(url)) return;
   preloadedUrls.add(url);
 

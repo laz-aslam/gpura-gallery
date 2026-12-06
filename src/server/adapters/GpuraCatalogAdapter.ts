@@ -11,6 +11,7 @@ import type {
 } from "@/lib/types";
 import { TIME_RANGES } from "@/lib/types";
 import { getCache, CACHE_TTL } from "@/lib/cache";
+import { toCdnUrl } from "@/lib/covers";
 import type { DataAdapter } from "./DataAdapter";
 
 /**
@@ -146,7 +147,7 @@ function toArchiveItem(item: CatalogItem): ArchiveItem {
     type: canonicalType(item),
     collection: null,
     authors: item.authors.length > 0 ? item.authors.map((author) => author.name) : undefined,
-    thumbnailUrl: item.cover || null,
+    thumbnailUrl: item.cover ? toCdnUrl(item.cover) : null,
     sourceUrl: item.url,
   };
 }
@@ -183,7 +184,7 @@ function toItemDetail(item: CatalogItemDetail): ItemDetail {
     subjects: item.subjects.length > 0 ? item.subjects.map((subject) => subject.name) : undefined,
     publisher: publishers.length > 0 ? [...new Set(publishers)].join(", ") : null,
     rights: item.license || null,
-    fullImageUrl: item.cover || null,
+    fullImageUrl: item.cover ? toCdnUrl(item.cover) : null,
     media: media.length > 0 ? media : undefined,
     documentSource,
   };

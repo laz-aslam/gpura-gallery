@@ -106,6 +106,10 @@ describe("GpuraCatalogAdapter.search", () => {
 
     expect(response.items.map((item) => item.id)).toEqual(["weekly", "daily"]);
     expect(response.total).toBe(2);
+    // Covers are served from the bucket's CDN endpoint rather than the bucket itself.
+    expect(response.items[0].thumbnailUrl).toBe(
+      "https://kerala-digital-archive.sgp1.cdn.digitaloceanspaces.com/large/weekly.jpg"
+    );
     expect(requests.some((url) => url.searchParams.has("type"))).toBe(false);
   });
 

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, memo, useCallback, type MouseEvent } from "react";
+import { smallCoverUrl } from "@/lib/covers";
 import type { CanvasItem } from "@/lib/types";
 
 interface CanvasItemCardProps {
@@ -9,16 +10,28 @@ interface CanvasItemCardProps {
 }
 
 function CanvasItemCardComponent({ item, onClick }: CanvasItemCardProps) {
+  // The small cover appears first; the full cover then fades in over it once loaded.
+  const fullUrl = item.thumbnailUrl;
+  const smallUrl = fullUrl ? smallCoverUrl(fullUrl) : null;
+  const [baseUrl, setBaseUrl] = useState(smallUrl ?? fullUrl);
   // If no thumbnail URL, don't render at all
   const [imageState, setImageState] = useState<"loading" | "loaded" | "error">(
-    item.thumbnailUrl ? "loading" : "error"
+    fullUrl ? "loading" : "error"
   );
+  const [fullLoaded, setFullLoaded] = useState(false);
 
   const handleLoad = useCallback(() => setImageState("loaded"), []);
-  const handleError = useCallback(() => setImageState("error"), []);
+  const handleError = useCallback(() => {
+    // A cover without a small copy falls back to the full cover before the card gives up.
+    if (fullUrl && baseUrl !== fullUrl) {
+      setBaseUrl(fullUrl);
+    } else {
+      setImageState("error");
+    }
+  }, [baseUrl, fullUrl]);
 
   // Don't render cards without valid thumbnails or failed images
-  if (!item.thumbnailUrl || imageState === "error") {
+  if (!fullUrl || !baseUrl || imageState === "error") {
     return null;
   }
 
@@ -73,7 +86,7 @@ function CanvasItemCardComponent({ item, onClick }: CanvasItemCardProps) {
 
       {/* Image */}
       <img
-        src={item.thumbnailUrl}
+        src={baseUrl}
         alt={item.title}
         className={`w-full h-full object-cover transition-opacity duration-200 ${
           imageState === "loaded" ? "opacity-100" : "opacity-0"
@@ -84,6 +97,21 @@ function CanvasItemCardComponent({ item, onClick }: CanvasItemCardProps) {
         decoding="async"
         draggable={false}
       />
+
+      {/* Full cover, sharp on high-density screens and when the card scales up on hover */}
+      {imageState === "loaded" && baseUrl !== fullUrl && (
+        <img
+          src={fullUrl}
+          alt=""
+          aria-hidden="true"
+          className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-300 ${
+            fullLoaded ? "opacity-100" : "opacity-0"
+          }`}
+          onLoad={() => setFullLoaded(true)}
+          decoding="async"
+          draggable={false}
+        />
+      )}
 
       {/* Hover overlay with title */}
       <div className="card-overlay">

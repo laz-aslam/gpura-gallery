@@ -8,6 +8,7 @@ import { usePageUrlSync } from "@/hooks/usePageUrlSync";
 import { CitationModal } from "./CitationModal";
 import { PageInput } from "./PageInput";
 import { parseIIIFManifest } from "@/lib/iiif";
+import { preloadImage } from "@/lib/preload";
 
 import dynamic from "next/dynamic";
 
@@ -231,6 +232,17 @@ export function DocumentViewer({ onClose }: DocumentViewerProps = {}) {
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [isOpen, hasPrev, hasNext, isIiif, handleClose, prevPage, nextPage]);
+
+  // Fetch the pages around the current one, so turning a page shows an image that is already
+  // downloaded; the image server takes seconds to render a page it has not served before.
+  useEffect(() => {
+    if (!isIiif || pages.length === 0) return;
+    const ahead = viewMode === "double" ? 4 : 2;
+    const nearby = [...pages.slice(currentIndex + 1, currentIndex + 1 + ahead), pages[currentIndex - 1]];
+    for (const page of nearby) {
+      if (page) preloadImage(page.imageUrl);
+    }
+  }, [isIiif, pages, currentIndex, viewMode]);
 
   // Reset image loading state when page changes
   useEffect(() => {

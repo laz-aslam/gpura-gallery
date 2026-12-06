@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Inter } from "next/font/google";
 import Script from "next/script";
+import { preconnect } from "react-dom";
 import "./globals.css";
 import { siteConfig } from "@/config/site";
 import { getSiteUrl } from "@/lib/site-url";
@@ -57,6 +58,10 @@ export default function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  // Open connections to the image hosts while the page loads, before the first cover or page is requested.
+  preconnect("https://kerala-digital-archive.sgp1.cdn.digitaloceanspaces.com");
+  preconnect("https://iiif.gpura.org");
+
   return (
     <html lang="en">
       <body className={`${inter.variable} antialiased`} style={{ fontFamily: "var(--font-inter), system-ui, sans-serif" }}>
