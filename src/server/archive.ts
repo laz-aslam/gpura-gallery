@@ -11,37 +11,56 @@ function trimItems(items: ArchiveItem[], limit: number): ArchiveItem[] {
   return items.slice(0, limit);
 }
 
-export const getFeaturedItems = cache(async (limit = 12): Promise<ArchiveItem[]> => {
-  const adapter = await getAdapter();
-  const response = await adapter.search({ page: 1, pageSize: Math.max(limit, 12) });
-  return trimItems(response.items, limit);
-});
+/**
+ * Lists on static pages fall back to empty when the gpura API is unavailable, so an
+ * outage leaves a page without items until it revalidates instead of failing a build.
+ */
+async function listOrEmpty(label: string, list: () => Promise<ArchiveItem[]>): Promise<ArchiveItem[]> {
+  try {
+    return await list();
+  } catch (error) {
+    console.error(`Rendering ${label} without items:`, error);
+    return [];
+  }
+}
+
+export const getFeaturedItems = cache(async (limit = 12): Promise<ArchiveItem[]> =>
+  listOrEmpty("featured items", async () => {
+    const adapter = await getAdapter();
+    const response = await adapter.search({ page: 1, pageSize: Math.max(limit, 12) });
+    return trimItems(response.items, limit);
+  })
+);
 
 export const getItemsByLanguage = cache(async (
   language: string,
   limit = DEFAULT_LIST_LIMIT
-): Promise<ArchiveItem[]> => {
-  const adapter = await getAdapter();
-  const response = await adapter.search({
-    page: 1,
-    pageSize: limit,
-    filters: { languages: [language] },
-  });
-  return response.items;
-});
+): Promise<ArchiveItem[]> =>
+  listOrEmpty(`language ${language}`, async () => {
+    const adapter = await getAdapter();
+    const response = await adapter.search({
+      page: 1,
+      pageSize: limit,
+      filters: { languages: [language] },
+    });
+    return response.items;
+  })
+);
 
 export const getItemsByType = cache(async (
   type: string,
   limit = DEFAULT_LIST_LIMIT
-): Promise<ArchiveItem[]> => {
-  const adapter = await getAdapter();
-  const response = await adapter.search({
-    page: 1,
-    pageSize: limit,
-    filters: { types: [type] },
-  });
-  return response.items;
-});
+): Promise<ArchiveItem[]> =>
+  listOrEmpty(`type ${type}`, async () => {
+    const adapter = await getAdapter();
+    const response = await adapter.search({
+      page: 1,
+      pageSize: limit,
+      filters: { types: [type] },
+    });
+    return response.items;
+  })
+);
 
 export async function getSitemapItemIds(): Promise<string[]> {
   const adapter = await getAdapter();

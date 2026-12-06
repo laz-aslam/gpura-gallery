@@ -11,8 +11,9 @@ type Props = {
   params: Promise<{ language: string }>;
 };
 
+// Render on first request and cache, so builds do not depend on the gpura API.
 export async function generateStaticParams() {
-  return Object.keys(LANGUAGE_LABELS).map((language) => ({ language }));
+  return [];
 }
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
